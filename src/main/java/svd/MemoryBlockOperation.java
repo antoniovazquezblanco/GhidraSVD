@@ -16,5 +16,6 @@ public class MemoryBlockOperation {
 	public boolean Write;
 	public boolean Execute;
 	public boolean Volatile;
+	public String Description;
 	public MemoryBlock CollidingBlock;
 }
