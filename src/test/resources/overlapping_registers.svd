@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.1" xmlns:xs="http://www.w3.org/2001/XMLSchema-instance" noNamespaceSchemaLocation="CMSIS-SVD.xsd">
+  <vendor>SomeVendor</vendor>
+  <name>DeviceName</name>
+  <version>1</version>
+  <description>Device with overlapping and out of bounds registers</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>32</size>
+  <cpu>
+    <name>CM3</name>
+    <revision>r1p0</revision>
+    <endian>little</endian>
+    <mpuPresent>0</mpuPresent>
+    <fpuPresent>0</fpuPresent>
+    <nvicPrioBits>3</nvicPrioBits>
+    <vendorSystickConfig>0</vendorSystickConfig>
+  </cpu>
+  <peripherals>
+    <peripheral>
+      <name>OVERLAP</name>
+      <description>Peripheral with overlapping registers</description>
+      <baseAddress>0x40000000</baseAddress>
+      <addressBlock>
+        <offset>0</offset>
+        <size>0x10</size>
+        <usage>registers</usage>
+      </addressBlock>
+      <registers>
+        <register>
+          <name>FULL_LO</name>
+          <description>16 bit alias of the low half of FULL, declared first</description>
+          <addressOffset>0x00</addressOffset>
+          <size>16</size>
+        </register>
+        <register>
+          <name>FULL</name>
+          <description>32 bit register</description>
+          <addressOffset>0x00</addressOffset>
+        </register>
+        <register>
+          <name>HALF_HI</name>
+          <description>16 bit register inside WORD, declared before it</description>
+          <addressOffset>0x06</addressOffset>
+          <size>16</size>
+        </register>
+        <register>
+          <name>WORD</name>
+          <description>32 bit register overlapped by HALF_HI</description>
+          <addressOffset>0x04</addressOffset>
+        </register>
+        <register>
+          <name>TAIL</name>
+          <description>Regular register that must survive the overlaps</description>
+          <addressOffset>0x08</addressOffset>
+        </register>
+        <register>
+          <name>PAST_END</name>
+          <description>Starts inside the block but ends after it</description>
+          <addressOffset>0x0E</addressOffset>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

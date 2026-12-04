@@ -15,6 +15,7 @@
  */
 package svd.task;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
@@ -36,6 +37,7 @@ import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.util.CodeUnitInsertionException;
+import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.DuplicateNameException;
 import ghidra.util.exception.InvalidInputException;
@@ -131,12 +133,49 @@ public class SvdDataTypesCreateTask extends Task {
 	static StructureDataType createPeripheralBlockDataType(SvdPeripheral periph, SvdAddressBlock block) {
 		String struct_name = getPeriphBlockDataTypeName(periph, block);
 		CategoryPath path = new CategoryPath("/" + periph.getName());
-		StructureDataType struct = new StructureDataType(path, struct_name, block.getSize().intValue());
-		for (SvdRegister reg : periph.getRegisters())
-			// TODO: Handle out of bounds values?
-			if (reg.getOffset() < block.getSize())
-				struct.replaceAtOffset(reg.getOffset(), createRegisterDataType(periph, reg), reg.getSize() / 8,
-						reg.getName(), reg.getDescription());
+		long blockSize = block.getSize().longValue();
+		StructureDataType struct = new StructureDataType(path, struct_name, (int) blockSize);
+
+		// Place registers ordered by offset, wider registers first when they share an
+		// offset. SVD files may declare registers in any order and may describe
+		// overlapping registers (aliases, alternate views...), but a structure can
+		// only hold one component per byte...
+		List<SvdRegister> registers = new ArrayList<>(periph.getRegisters());
+		registers.sort((a, b) -> {
+			int cmp = Integer.compare(a.getOffset(), b.getOffset());
+			return cmp != 0 ? cmp : Integer.compare(b.getSize(), a.getSize());
+		});
+
+		// Since registers are sorted, anything below this offset is already occupied...
+		long nextFreeOffset = 0;
+		for (SvdRegister reg : registers) {
+			long offset = reg.getOffset();
+			int length = reg.getSize() / 8;
+
+			if (offset < 0 || length <= 0 || offset + length > blockSize) {
+				Msg.warn(SvdDataTypesCreateTask.class, "Skipping register " + periph.getName() + "." + reg.getName()
+						+ ": it does not fit in the address block " + struct_name + " (offset 0x"
+						+ Long.toHexString(offset) + ", " + length + " byte(s), block size 0x"
+						+ Long.toHexString(blockSize) + ").");
+				continue;
+			}
+
+			if (offset < nextFreeOffset) {
+				Msg.warn(SvdDataTypesCreateTask.class, "Skipping register " + periph.getName() + "." + reg.getName()
+						+ ": it overlaps with a previous register (offset 0x" + Long.toHexString(offset) + ").");
+				continue;
+			}
+
+			try {
+				struct.replaceAtOffset((int) offset, createRegisterDataType(periph, reg), length, reg.getName(),
+						reg.getDescription());
+				nextFreeOffset = offset + length;
+			} catch (IllegalArgumentException e) {
+				// Do not let a single bad register abort the whole import...
+				Msg.warn(SvdDataTypesCreateTask.class,
+						"Skipping register " + periph.getName() + "." + reg.getName() + ": " + e.getMessage());
+			}
+		}
 		return struct;
 	}
 
