@@ -17,6 +17,7 @@ package svd.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.File;
 
@@ -69,6 +70,29 @@ class SvdDataTypesCreateTaskTest {
 		DataOrganizationImpl dataOrg = DataOrganizationImpl.getDefaultOrganization(null);
 		dataOrg.setIntegerSize(2);
 		assertRegisterSizes(dataOrg);
+	}
+
+	@Test
+	void testOverlappingRegisters() throws Exception {
+		SvdDevice overlapDevice = SvdDevice.fromFile(new File("src/test/resources/overlapping_registers.svd"));
+		SvdPeripheral periph = overlapDevice.getPeripherals().get(0);
+		SvdAddressBlock block = periph.getAddressBlocks().get(0);
+
+		// Used to throw because a register was placed over bytes of a previous one...
+		Structure struct = SvdDataTypesCreateTask.createPeripheralBlockDataType(periph, block);
+
+		// The wider register wins when two registers share an offset...
+		assertEquals("FULL", struct.getComponentAt(0x00).getFieldName());
+		assertEquals(4, struct.getComponentAt(0x00).getLength());
+		// ...and the first register by offset wins on a partial overlap...
+		assertEquals("WORD", struct.getComponentAt(0x04).getFieldName());
+		assertEquals(4, struct.getComponentAt(0x04).getLength());
+		// ...while unrelated registers are not affected...
+		assertEquals("TAIL", struct.getComponentAt(0x08).getFieldName());
+		// ...and registers that do not fit in the block are dropped.
+		assertNull(findComponent(struct, "FULL_LO"));
+		assertNull(findComponent(struct, "HALF_HI"));
+		assertNull(findComponent(struct, "PAST_END"));
 	}
 
 	/**
