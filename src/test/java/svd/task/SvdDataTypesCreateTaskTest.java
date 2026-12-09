@@ -16,7 +16,10 @@
 package svd.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 
@@ -33,6 +36,7 @@ import ghidra.program.model.data.DataTypeComponent;
 import ghidra.program.model.data.DataTypeConflictHandler;
 import ghidra.program.model.data.StandAloneDataTypeManager;
 import ghidra.program.model.data.Structure;
+import ghidra.program.model.data.Union;
 import io.svdparser.SvdAddressBlock;
 import io.svdparser.SvdDevice;
 import io.svdparser.SvdField;
@@ -69,6 +73,67 @@ class SvdDataTypesCreateTaskTest {
 		DataOrganizationImpl dataOrg = DataOrganizationImpl.getDefaultOrganization(null);
 		dataOrg.setIntegerSize(2);
 		assertRegisterSizes(dataOrg);
+	}
+
+	@Test
+	void testRegistersSharingBytes() throws Exception {
+		SvdDevice sharedDevice = SvdDevice.fromFile(new File("src/test/resources/shared_registers.svd"));
+		SvdPeripheral periph = sharedDevice.getPeripherals().get(0);
+		SvdAddressBlock block = periph.getAddressBlocks().get(0);
+
+		// Commit the data type as it happens when importing into a program...
+		StandAloneDataTypeManager dtm = new StandAloneDataTypeManager("test");
+		int transactionId = dtm.startTransaction("Commit SVD data types");
+		try {
+			Structure struct = (Structure) dtm.addDataType(
+					SvdDataTypesCreateTask.createPeripheralBlockDataType(periph, block),
+					DataTypeConflictHandler.REPLACE_HANDLER);
+			assertEquals(0x20, struct.getLength());
+
+			// Registers with the same layout are a single component...
+			DataTypeComponent thr = struct.getComponentAt(0x00);
+			assertEquals("THR", thr.getFieldName());
+			assertEquals(4, thr.getLength());
+			assertFalse(thr.getDataType() instanceof Union);
+			assertTrue(thr.getComment().contains("RBR"));
+
+			// ...a narrower alias is a member of a union, kept at its offset...
+			Union podly = assertUnion(struct, 0x04, 4, "PODLY", "DLY2", "DLY1");
+			assertEquals(2, podly.getComponent(1).getLength());
+			Structure dly1 = (Structure) podly.getComponent(2).getDataType();
+			assertEquals("DLY1", dly1.getComponentAt(2).getFieldName());
+			assertEquals(2, dly1.getComponentAt(2).getLength());
+
+			// ...as are registers with different fields...
+			Union mode = assertUnion(struct, 0x08, 4, "MODE_IN", "MODE_OUT");
+			assertNotNull(findComponent((Structure) mode.getComponent(0).getDataType(), "FILTER"));
+			assertNotNull(findComponent((Structure) mode.getComponent(1).getDataType(), "COMPARE"));
+
+			// ...and registers that only share some bytes.
+			assertUnion(struct, 0x10, 6, "LOW", "HIGH");
+
+			// The rest of the registers are not affected...
+			assertEquals("TAIL", struct.getComponentAt(0x18).getFieldName());
+			assertFalse(struct.getComponentAt(0x18).getDataType() instanceof Union);
+			// ...and a register that does not fit in the block is dropped.
+			assertNull(findComponent(struct, "PAST_END"));
+		} finally {
+			dtm.endTransaction(transactionId, false);
+			dtm.close();
+		}
+	}
+
+	private static Union assertUnion(Structure struct, int offset, int length, String... members) {
+		DataTypeComponent component = struct.getComponentAt(offset);
+		assertEquals(offset, component.getOffset());
+		assertEquals(members[0], component.getFieldName());
+		assertEquals(length, component.getLength());
+		Union union = (Union) component.getDataType();
+		assertEquals(length, union.getLength());
+		assertEquals(members.length, union.getNumComponents());
+		for (int i = 0; i < members.length; i++)
+			assertEquals(members[i], union.getComponent(i).getFieldName());
+		return union;
 	}
 
 	/**
