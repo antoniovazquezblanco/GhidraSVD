@@ -64,3 +64,55 @@ test {
 
 // Run the tests against the Ghidra installation the extension is built for
 buildExtension.dependsOn test
+
+buildExtension.exclude '.github/'
+buildExtension.exclude 'README.md'
+buildExtension.exclude '**/*.sla'
+
+def isWindows = System.getProperty('os.name').toLowerCase().contains('win')
+
+// Ghidra's per-version settings directory name, e.g. ghidra_12.1.2_PUBLIC.
+def ghidraVersionedName = {
+	def props = new Properties()
+	file("${ghidraInstallDir}/Ghidra/application.properties").withInputStream { props.load(it) }
+	return "ghidra_${props.getProperty('application.version')}_" +
+			"${props.getProperty('application.release.name').toUpperCase()}"
+}()
+
+// Ghidra's per-user extension directory.
+def ghidraUserExtensionDir = {
+	// Ghidra follows the XDG Base Directory spec, defaulting to %APPDATA% on Windows and
+	// ~/.config elsewhere when XDG_CONFIG_HOME is not set.
+	def configHome = System.getenv('XDG_CONFIG_HOME')
+	if (!configHome) {
+		configHome = isWindows ? System.getenv('APPDATA') : "${System.getProperty('user.home')}/.config"
+	}
+	return file("${configHome}/ghidra/${ghidraVersionedName}/Extensions")
+}()
+
+// Captured at configuration time so task actions never touch Task.project at execution.
+def installedExtensionDir = new File(ghidraUserExtensionDir, project.name)
+
+task uninstallExtension(type: Delete) {
+	group = 'Ghidra'
+	description = 'Removes this extension from the target Ghidra installation.'
+	delete installedExtensionDir
+}
+
+task installExtension(type: Copy) {
+	group = 'Ghidra'
+	description = 'Builds the extension and installs it into the target Ghidra installation.'
+	// Rebuild, and wipe any previous copy first so files removed between builds don't linger.
+	dependsOn buildExtension, uninstallExtension
+	from zipTree(buildExtension.archiveFile)
+	into ghidraUserExtensionDir
+	doLast { println "[*] Installed into ${installedExtensionDir}" }
+}
+
+task runInGhidra(type: Exec) {
+	group = 'ghidra'
+	description = 'Installs the extension and launches Ghidra (blocks until Ghidra exits).'
+	dependsOn installExtension
+	executable = new File(ghidraInstallDir, isWindows ? 'ghidraRun.bat' : 'ghidraRun')
+}
+
