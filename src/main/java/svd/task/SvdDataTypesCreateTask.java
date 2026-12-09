@@ -15,6 +15,7 @@
  */
 package svd.task;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
@@ -29,6 +30,7 @@ import ghidra.program.model.data.InvalidDataTypeException;
 import ghidra.program.model.data.ProgramBasedDataTypeManager;
 import ghidra.program.model.data.QWordDataType;
 import ghidra.program.model.data.StructureDataType;
+import ghidra.program.model.data.UnionDataType;
 import ghidra.program.model.data.WordDataType;
 import ghidra.program.model.listing.Listing;
 import ghidra.program.model.listing.Program;
@@ -36,11 +38,13 @@ import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.SymbolTable;
 import ghidra.program.model.util.CodeUnitInsertionException;
+import ghidra.util.Msg;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.DuplicateNameException;
 import ghidra.util.exception.InvalidInputException;
 import ghidra.util.task.Task;
 import ghidra.util.task.TaskMonitor;
+import io.svdparser.SvdAccess;
 import io.svdparser.SvdAddressBlock;
 import io.svdparser.SvdDevice;
 import io.svdparser.SvdField;
@@ -131,13 +135,102 @@ public class SvdDataTypesCreateTask extends Task {
 	static StructureDataType createPeripheralBlockDataType(SvdPeripheral periph, SvdAddressBlock block) {
 		String struct_name = getPeriphBlockDataTypeName(periph, block);
 		CategoryPath path = new CategoryPath("/" + periph.getName());
-		StructureDataType struct = new StructureDataType(path, struct_name, block.getSize().intValue());
-		for (SvdRegister reg : periph.getRegisters())
-			// TODO: Handle out of bounds values?
-			if (reg.getOffset() < block.getSize())
-				struct.replaceAtOffset(reg.getOffset(), createRegisterDataType(periph, reg), reg.getSize() / 8,
-						reg.getName(), reg.getDescription());
+		long blockSize = block.getSize().longValue();
+		StructureDataType struct = new StructureDataType(path, struct_name, (int) blockSize);
+
+		// Registers of other address blocks are not ours. A structure cannot hold
+		// a register that runs past the end of the block either...
+		List<SvdRegister> registers = new ArrayList<>();
+		for (SvdRegister reg : periph.getRegisters()) {
+			long offset = reg.getOffset();
+			int length = reg.getSize() / 8;
+			if (offset < 0 || offset >= blockSize || length <= 0)
+				continue;
+			if (offset + length > blockSize) {
+				Msg.warn(SvdDataTypesCreateTask.class, "Skipping register " + periph.getName() + "." + reg.getName()
+						+ ": it runs past the end of the address block " + struct_name + ".");
+				continue;
+			}
+			registers.add(reg);
+		}
+
+		// SVD files may declare registers in any order and several registers may
+		// share bytes (alternate views, read and write pairs, narrower aliases...).
+		// Sort them so that registers sharing bytes end up next to each other, with
+		// the preferred view of each group first...
+		registers.sort(Comparator.comparingInt(SvdRegister::getOffset)
+				.thenComparing(Comparator.comparingInt(SvdRegister::getSize).reversed())
+				.thenComparingInt(reg -> reg.getAccess() == SvdAccess.READ_WRITE ? 0 : 1));
+
+		// A structure holds a single component per byte, so every group of
+		// registers sharing bytes is placed as one component...
+		int i = 0;
+		while (i < registers.size()) {
+			List<SvdRegister> group = new ArrayList<>();
+			long groupEnd = registers.get(i).getOffset();
+			do {
+				SvdRegister reg = registers.get(i++);
+				group.add(reg);
+				groupEnd = Math.max(groupEnd, reg.getOffset() + reg.getSize() / 8);
+			} while (i < registers.size() && registers.get(i).getOffset() < groupEnd);
+			placeRegisterGroup(struct, periph, group);
+		}
 		return struct;
+	}
+
+	private static void placeRegisterGroup(StructureDataType struct, SvdPeripheral periph, List<SvdRegister> group) {
+		SvdRegister first = group.get(0);
+		int offset = first.getOffset();
+
+		// The usual case, a register that shares no bytes...
+		if (group.size() == 1) {
+			struct.replaceAtOffset(offset, createRegisterDataType(periph, first), first.getSize() / 8,
+					first.getName(), first.getDescription());
+			return;
+		}
+
+		// Registers that cover the same bytes and have no fields are the same data
+		// type, a union would add nothing. Keep one and mention the others...
+		if (isSameLayoutGroup(group)) {
+			StringBuilder comment = new StringBuilder();
+			if (first.getDescription() != null)
+				comment.append(first.getDescription()).append("\n");
+			comment.append("Shared with");
+			for (SvdRegister reg : group.subList(1, group.size()))
+				comment.append(" ").append(reg.getName());
+			struct.replaceAtOffset(offset, createRegisterDataType(periph, first), first.getSize() / 8,
+					first.getName(), comment.toString());
+			return;
+		}
+
+		// Otherwise, a union with a member per register keeps all of them...
+		CategoryPath path = new CategoryPath("/" + periph.getName());
+		UnionDataType union = new UnionDataType(path, first.getName() + "_union_t");
+		for (SvdRegister reg : group) {
+			DataType dataType = createRegisterDataType(periph, reg);
+			int padding = reg.getOffset() - offset;
+			if (padding > 0) {
+				// Union members start at offset 0, wrap registers that start later in a
+				// structure to keep them at their offset...
+				StructureDataType wrapper = new StructureDataType(path, reg.getName() + "_view_t",
+						padding + reg.getSize() / 8);
+				wrapper.replaceAtOffset(padding, dataType, reg.getSize() / 8, reg.getName(), reg.getDescription());
+				dataType = wrapper;
+			}
+			union.add(dataType, dataType.getLength(), reg.getName(), reg.getDescription());
+		}
+		struct.replaceAtOffset(offset, union, union.getLength(), first.getName(), first.getDescription());
+	}
+
+	private static boolean isSameLayoutGroup(List<SvdRegister> group) {
+		SvdRegister first = group.get(0);
+		for (SvdRegister reg : group) {
+			if (!reg.getOffset().equals(first.getOffset()) || !reg.getSize().equals(first.getSize()))
+				return false;
+			if (reg.getFields() != null && !reg.getFields().isEmpty())
+				return false;
+		}
+		return true;
 	}
 
 	private static DataType createRegisterDataType(SvdPeripheral periph, SvdRegister reg) {

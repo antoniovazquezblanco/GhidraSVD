@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.1" xmlns:xs="http://www.w3.org/2001/XMLSchema-instance" noNamespaceSchemaLocation="CMSIS-SVD.xsd">
+  <vendor>SomeVendor</vendor>
+  <name>DeviceName</name>
+  <version>1</version>
+  <description>Device with registers that share bytes</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>32</size>
+  <cpu>
+    <name>CM3</name>
+    <revision>r1p0</revision>
+    <endian>little</endian>
+    <mpuPresent>0</mpuPresent>
+    <fpuPresent>0</fpuPresent>
+    <nvicPrioBits>3</nvicPrioBits>
+    <vendorSystickConfig>0</vendorSystickConfig>
+  </cpu>
+  <peripherals>
+    <peripheral>
+      <name>SHARED</name>
+      <description>Peripheral with registers that share bytes</description>
+      <baseAddress>0x40000000</baseAddress>
+      <addressBlock>
+        <offset>0</offset>
+        <size>0x20</size>
+        <usage>registers</usage>
+      </addressBlock>
+      <registers>
+        <register>
+          <name>THR</name>
+          <description>Transmit register, declared before the read view</description>
+          <addressOffset>0x00</addressOffset>
+          <access>write-only</access>
+        </register>
+        <register>
+          <name>RBR</name>
+          <description>Receive register at the address of THR</description>
+          <addressOffset>0x00</addressOffset>
+          <access>read-only</access>
+        </register>
+        <register>
+          <name>DLY2</name>
+          <description>16 bit alias of the low half of PODLY, declared first</description>
+          <addressOffset>0x04</addressOffset>
+          <size>16</size>
+        </register>
+        <register>
+          <name>DLY1</name>
+          <description>16 bit alias of the high half of PODLY</description>
+          <addressOffset>0x06</addressOffset>
+          <size>16</size>
+        </register>
+        <register>
+          <name>PODLY</name>
+          <description>32 bit register</description>
+          <addressOffset>0x04</addressOffset>
+        </register>
+        <register>
+          <name>MODE_IN</name>
+          <description>Input mode view</description>
+          <addressOffset>0x08</addressOffset>
+          <fields>
+            <field>
+              <name>FILTER</name>
+              <bitOffset>0</bitOffset>
+              <bitWidth>4</bitWidth>
+            </field>
+            <field>
+              <name>EDGE</name>
+              <bitOffset>4</bitOffset>
+              <bitWidth>2</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>MODE_OUT</name>
+          <description>Output mode view</description>
+          <addressOffset>0x08</addressOffset>
+          <fields>
+            <field>
+              <name>POLARITY</name>
+              <bitOffset>0</bitOffset>
+              <bitWidth>1</bitWidth>
+            </field>
+            <field>
+              <name>COMPARE</name>
+              <bitOffset>8</bitOffset>
+              <bitWidth>8</bitWidth>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>LOW</name>
+          <description>32 bit register partially shared with HIGH</description>
+          <addressOffset>0x10</addressOffset>
+        </register>
+        <register>
+          <name>HIGH</name>
+          <description>32 bit register that starts in the middle of LOW</description>
+          <addressOffset>0x12</addressOffset>
+        </register>
+        <register>
+          <name>TAIL</name>
+          <description>Regular register after the shared ones</description>
+          <addressOffset>0x18</addressOffset>
+        </register>
+        <register>
+          <name>PAST_END</name>
+          <description>Starts inside the block but ends after it</description>
+          <addressOffset>0x1E</addressOffset>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>
