@@ -32,7 +32,7 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@v4.39.5
+      uses: github/codeql-action/init@v4.39.6
       with:
         languages: ${{ matrix.language }}
         build-mode: ${{ matrix.build-mode }}
@@ -40,7 +40,7 @@ jobs:
     - name: Install Ghidra
       if: matrix.language == 'java-kotlin'
       id: setup-ghidra
-      uses: antoniovazquezblanco/setup-ghidra@v2.3.0
+      uses: antoniovazquezblanco/setup-ghidra@v2.3.1
       with:
         auth_token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -60,6 +60,6 @@ jobs:
       run: ./gradlew buildExtension
 
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v4.39.5
+      uses: github/codeql-action/analyze@v4.39.6
       with:
         category: "/language:${{matrix.language}}"
