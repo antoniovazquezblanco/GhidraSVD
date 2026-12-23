@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.1" xmlns:xs="http://www.w3.org/2001/XMLSchema-instance" noNamespaceSchemaLocation="CMSIS-SVD.xsd">
+  <vendor>SomeVendor</vendor>
+  <name>DeviceName</name>
+  <version>1</version>
+  <description>Device with an address block that does not start at the peripheral base address</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>32</size>
+  <cpu>
+    <name>CM3</name>
+    <revision>r1p0</revision>
+    <endian>little</endian>
+    <mpuPresent>0</mpuPresent>
+    <fpuPresent>0</fpuPresent>
+    <nvicPrioBits>3</nvicPrioBits>
+    <vendorSystickConfig>0</vendorSystickConfig>
+  </cpu>
+  <peripherals>
+    <peripheral>
+      <name>BLOCKOFS</name>
+      <description>Address block starts at offset 0x4, like SIM in the S32K144</description>
+      <baseAddress>0x40048000</baseAddress>
+      <addressBlock>
+        <offset>0x4</offset>
+        <size>0x10</size>
+        <usage>registers</usage>
+      </addressBlock>
+      <registers>
+        <register>
+          <name>REG_LAST</name>
+          <description>Last register of the block, ends exactly at the block end</description>
+          <addressOffset>0x10</addressOffset>
+        </register>
+        <register>
+          <name>REG_AFTER</name>
+          <description>Starts after the end of the block</description>
+          <addressOffset>0x14</addressOffset>
+        </register>
+        <register>
+          <name>REG_B</name>
+          <description>Fourth register of the block</description>
+          <addressOffset>0xC</addressOffset>
+        </register>
+        <register>
+          <name>ALIAS_HI</name>
+          <description>16 bit alias of the high half of SHAREDW</description>
+          <addressOffset>0xA</addressOffset>
+          <size>16</size>
+        </register>
+        <register>
+          <name>SHAREDW</name>
+          <description>32 bit register overlapped by ALIAS_HI</description>
+          <addressOffset>0x8</addressOffset>
+        </register>
+        <register>
+          <name>REG_BEFORE</name>
+          <description>Placed before the start of the block</description>
+          <addressOffset>0x0</addressOffset>
+        </register>
+        <register>
+          <name>REG_FIRST</name>
+          <description>First register of the block, at the very start of it</description>
+          <addressOffset>0x4</addressOffset>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

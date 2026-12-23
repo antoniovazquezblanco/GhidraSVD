@@ -123,6 +123,31 @@ class SvdDataTypesCreateTaskTest {
 		}
 	}
 
+	@Test
+	void testRegistersAreRelativeToAddressBlock() throws Exception {
+		SvdDevice blockDevice = SvdDevice.fromFile(new File("src/test/resources/block_offset.svd"));
+		SvdPeripheral periph = blockDevice.getPeripherals().get(0);
+		SvdAddressBlock block = periph.getAddressBlocks().get(0);
+
+		// The block is placed at base address + 0x4, so the structure starts there and
+		// register offsets, which are relative to the peripheral base, must have the
+		// block offset subtracted...
+		Structure struct = SvdDataTypesCreateTask.createPeripheralBlockDataType(periph, block);
+		assertEquals(0x10, struct.getLength());
+		assertEquals("REG_FIRST", struct.getComponentAt(0x0).getFieldName());
+		// ...this includes registers that share bytes and are placed as a union...
+		Union shared = assertUnion(struct, 0x4, 4, "SHAREDW", "ALIAS_HI");
+		Structure aliasHi = (Structure) shared.getComponent(1).getDataType();
+		assertEquals("ALIAS_HI", aliasHi.getComponentAt(2).getFieldName());
+		assertEquals("REG_B", struct.getComponentAt(0x8).getFieldName());
+		// ...and a register ending exactly at the end of the block still fits.
+		assertEquals("REG_LAST", struct.getComponentAt(0xC).getFieldName());
+		assertEquals(4, struct.getComponentAt(0xC).getLength());
+		// Registers outside of the block are not part of it.
+		assertNull(findComponent(struct, "REG_BEFORE"));
+		assertNull(findComponent(struct, "REG_AFTER"));
+	}
+
 	private static Union assertUnion(Structure struct, int offset, int length, String... members) {
 		DataTypeComponent component = struct.getComponentAt(offset);
 		assertEquals(offset, component.getOffset());
