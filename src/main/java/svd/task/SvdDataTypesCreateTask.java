@@ -17,7 +17,9 @@ package svd.task;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSpace;
@@ -106,20 +108,53 @@ public class SvdDataTypesCreateTask extends Task {
 		}
 	}
 
-	private void createPeripheralSymbol(Namespace namespace, SvdPeripheral periph) {
-		Address addr = mAddrSpace.getAddress(periph.getBaseAddr().longValue());
-		String name = periph.getName();
+	void createPeripheralSymbol(Namespace namespace, SvdPeripheral periph) {
+		for (Map.Entry<String, Long> label : getPeripheralLabels(periph).entrySet()) {
+			String name = label.getKey();
+			Address addr = mAddrSpace.getAddress(label.getValue().longValue());
 
-		int transactionId = mProgram.startTransaction("Creating symbol for " + name);
-		boolean ok = false;
-		try {
-			mSymTable.createLabel(addr, name, namespace, SourceType.IMPORTED);
-			ok = true;
-		} catch (InvalidInputException e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
+			int transactionId = mProgram.startTransaction("Creating symbol for " + name);
+			boolean ok = false;
+			try {
+				mSymTable.createLabel(addr, name, namespace, SourceType.IMPORTED);
+				ok = true;
+			} catch (InvalidInputException e) {
+				// TODO Auto-generated catch block
+				e.printStackTrace();
+			}
+			mProgram.endTransaction(transactionId, ok);
 		}
-		mProgram.endTransaction(transactionId, ok);
+	}
+
+	/**
+	 * Labels of a peripheral, mapped to their address. Labels go at the start of
+	 * each address block, which is the base address plus the block offset, since
+	 * that is where the block structure and memory block are placed. A peripheral
+	 * with a single block, or none, is labelled with its own name. When there are
+	 * several blocks the usage is added to tell them apart.
+	 */
+	static Map<String, Long> getPeripheralLabels(SvdPeripheral periph) {
+		Map<String, Long> labels = new LinkedHashMap<>();
+		String name = periph.getName();
+		long baseAddr = periph.getBaseAddr().longValue();
+		List<SvdAddressBlock> blocks = periph.getAddressBlocks();
+
+		if (blocks.isEmpty()) {
+			labels.put(name, baseAddr);
+		} else if (blocks.size() == 1) {
+			labels.put(name, baseAddr + blocks.get(0).getOffset().longValue());
+		} else {
+			for (int i = 0; i < blocks.size(); i++) {
+				SvdAddressBlock block = blocks.get(i);
+				String usage = block.getUsage();
+				String label = name + "_" + (usage == null || usage.isEmpty() ? "block" + i : usage);
+				// Blocks may share the same usage, labels must be unique...
+				if (labels.containsKey(label))
+					label += "_" + i;
+				labels.put(label, baseAddr + block.getOffset().longValue());
+			}
+		}
+		return labels;
 	}
 
 	private void processPeripheralAddressBlock(TaskMonitor monitor, Namespace namespace, SvdPeripheral periph,
@@ -135,14 +170,16 @@ public class SvdDataTypesCreateTask extends Task {
 	static StructureDataType createPeripheralBlockDataType(SvdPeripheral periph, SvdAddressBlock block) {
 		String struct_name = getPeriphBlockDataTypeName(periph, block);
 		CategoryPath path = new CategoryPath("/" + periph.getName());
+		long blockOffset = block.getOffset().longValue();
 		long blockSize = block.getSize().longValue();
 		StructureDataType struct = new StructureDataType(path, struct_name, (int) blockSize);
 
-		// Registers of other address blocks are not ours. A structure cannot hold
-		// a register that runs past the end of the block either...
+		// Register offsets are relative to the peripheral base address, but the
+		// structure starts at the beginning of the address block, which is placed at
+		// base address + block offset. Registers of other address blocks are not ours.
 		List<SvdRegister> registers = new ArrayList<>();
 		for (SvdRegister reg : periph.getRegisters()) {
-			long offset = reg.getOffset();
+			long offset = reg.getOffset() - blockOffset;
 			int length = reg.getSize() / 8;
 			if (offset < 0 || offset >= blockSize || length <= 0)
 				continue;
@@ -173,14 +210,16 @@ public class SvdDataTypesCreateTask extends Task {
 				group.add(reg);
 				groupEnd = Math.max(groupEnd, reg.getOffset() + reg.getSize() / 8);
 			} while (i < registers.size() && registers.get(i).getOffset() < groupEnd);
-			placeRegisterGroup(struct, periph, group);
+			placeRegisterGroup(struct, periph, group, (int) blockOffset);
 		}
 		return struct;
 	}
 
-	private static void placeRegisterGroup(StructureDataType struct, SvdPeripheral periph, List<SvdRegister> group) {
+	private static void placeRegisterGroup(StructureDataType struct, SvdPeripheral periph, List<SvdRegister> group,
+			int blockOffset) {
 		SvdRegister first = group.get(0);
-		int offset = first.getOffset();
+		// Position of the group in the structure, relative to the start of the block...
+		int offset = first.getOffset() - blockOffset;
 
 		// The usual case, a register that shares no bytes...
 		if (group.size() == 1) {
@@ -208,7 +247,7 @@ public class SvdDataTypesCreateTask extends Task {
 		UnionDataType union = new UnionDataType(path, first.getName() + "_union_t");
 		for (SvdRegister reg : group) {
 			DataType dataType = createRegisterDataType(periph, reg);
-			int padding = reg.getOffset() - offset;
+			int padding = reg.getOffset() - first.getOffset();
 			if (padding > 0) {
 				// Union members start at offset 0, wrap registers that start later in a
 				// structure to keep them at their offset...
